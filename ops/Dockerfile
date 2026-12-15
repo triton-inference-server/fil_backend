@@ -79,16 +79,21 @@ FROM ${BASE_IMAGE} as base
 
 ENV PATH="/root/miniconda3/bin:${PATH}"
 
-# In CI, CPU base image may not have curl, but it also does not need to update
-# the cuda keys
-RUN  if command -v curl; \
- then [ $(uname -m) = 'x86_64' ] \
- && curl -L -o /tmp/cuda-keyring.deb \
-      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2004/x86_64/cuda-keyring_1.0-1_all.deb \
- || curl -L -o /tmp/cuda-keyring.deb \
-      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2004/sbsa/cuda-keyring_1.0-1_all.deb; \
- dpkg -i /tmp/cuda-keyring.deb \
- && rm /tmp/cuda-keyring.deb; fi
+# Match the CUDA keyring to the base image. CPU CI images may lack curl.
+RUN set -e; \
+    if ! command -v curl >/dev/null; then exit 0; fi; \
+    . /etc/os-release; \
+    if [ "$ID" != ubuntu ]; then exit 0; fi; \
+    cuda_distro="ubuntu$(printf '%s' "$VERSION_ID" | tr -d '.')"; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) cuda_arch=x86_64 ;; \
+      arm64) cuda_arch=sbsa ;; \
+      *) exit 0 ;; \
+    esac; \
+    curl -fsSL -o /tmp/cuda-keyring.deb \
+      "https://developer.download.nvidia.com/compute/cuda/repos/${cuda_distro}/${cuda_arch}/cuda-keyring_1.1-1_all.deb"; \
+    dpkg -i /tmp/cuda-keyring.deb; \
+    rm /tmp/cuda-keyring.deb
 
 RUN apt-get update \
     && apt-get install --no-install-recommends -y \
